@@ -15,9 +15,11 @@ from datetime import datetime
 import zoneinfo
 import json
 import io
+import secrets
+import string
 
 from .models import (InstructorProfile, StudentProfile, Course, Enrollment,
-                     Lecture, QRCodeUpload, is_instructor, is_student,
+                     Lecture, QRCodeUpload, decodeQR, is_instructor, is_student,
                      getUploadsForCourse)
 
 CDT = zoneinfo.ZoneInfo("America/Chicago")
@@ -150,7 +152,10 @@ def createLecture(request):
     course = Course.objects.filter(name=request.POST.get('choice'), instructor=request.user).first()
     if course is None:
         return HttpResponse("Error: course not found or not taught by you", status=404)
-    Lecture.objects.create(course=course)
+    if request.POST.get('qrdata'):
+        Lecture.objects.create(course=course, qr_code_data=request.POST.get('qrdata'))
+    else:
+        Lecture.objects.create(course=course, qr_code_data=''.join(secrets.choice(string.ascii_letters + string.digits + string.punctuation) for _ in range(16)))
     return HttpResponse(f"Lecture for course '{course.name}' created successfully", status=200)
 
 def new_qr_upload(request):
@@ -165,10 +170,12 @@ def createQRCodeUpload(request):
     if not is_student(request.user):
         return HttpResponse("Error: only students can upload QR codes", status=401)
     image = request.FILES.get('imageUpload')
-    if image is None:
-        return HttpResponse("Error: no image uploaded", status=400)
-    QRCodeUpload.objects.create(student=request.user, image = image)
-    return HttpResponse("QR code uploaded successfully", status=200)
+    decoded_data = decodeQR(image)
+    lecture = Lecture.objects.filter(qr_code_data=decoded_data).first() if decoded_data else None
+    QRCodeUpload.objects.create(student=request.user, decoded_data=decoded_data or '', is_valid=lecture is not None, lecture=lecture, image=image)
+    if lecture is None:
+        return JsonResponse({"error": "Invalid QR code"}, status=400)
+    return JsonResponse({"status": "ok"}, status=200)
 
 def dumpUploads(request):
     if request.method != "GET":

@@ -16,12 +16,17 @@ Entities
 - QRCodeUpload    : a student's uploaded QR-code photograph
 """
 
+from PIL import Image
+
 from django.db import models
 from django.contrib.auth.models import User
 from django.utils import timezone
 import logging
 import string
 import random
+
+import pyzbar
+import pyzbar.pyzbar
 
 logger = logging.getLogger(__name__)
 
@@ -158,3 +163,15 @@ def getUploadsForCourse(course_name):
             continue
         validated_uploads.append(upload)
     return validated_uploads
+
+def decodeQR(image):
+    """Decode the QR code from the given image and return the decoded data as a string."""
+    if image is None:
+        return None
+    try:
+        qr_image = Image.open(image)
+        qr_codes = pyzbar.pyzbar.decode(qr_image)
+        qr_code_strings = [qr_code.data.decode('utf-8') for qr_code in qr_codes]
+    except Exception:
+        return None
+    return qr_code_strings[0] if qr_code_strings else None
